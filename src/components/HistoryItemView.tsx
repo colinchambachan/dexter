@@ -59,6 +59,8 @@ export interface HistoryItem {
   tokenUsage?: TokenUsage;
   /** Tokens per second throughput */
   tokensPerSecond?: number;
+  /** Raw tool call records from the agent (for export) */
+  toolCalls?: Array<{ tool: string; args: Record<string, unknown>; result: string }>;
 }
 
 interface HistoryItemViewProps {

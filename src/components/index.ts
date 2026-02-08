@@ -15,3 +15,5 @@ export type { WorkingState } from './WorkingIndicator.js';
 
 export { HistoryItemView } from './HistoryItemView.js';
 export type { HistoryItem } from './HistoryItemView.js';
+
+export { ExportSelector } from './ExportSelector.js';

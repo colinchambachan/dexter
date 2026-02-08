@@ -131,6 +131,7 @@ export function useAgentRunner(
             duration: doneEvent.totalTime,
             tokenUsage: doneEvent.tokenUsage,
             tokensPerSecond: doneEvent.tokensPerSecond,
+            toolCalls: doneEvent.toolCalls,
           };
         });
         setWorkingState({ status: 'idle' });

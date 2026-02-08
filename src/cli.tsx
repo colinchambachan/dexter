@@ -3,7 +3,7 @@
  * CLI - Real-time agentic loop interface
  * Shows tool calls and progress in Claude Code style
  */
-import React, { useCallback, useRef } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import { Box, Text, useApp, useInput } from 'ink';
 import { config } from 'dotenv';
 
@@ -12,8 +12,9 @@ import { Intro } from './components/Intro.js';
 import { ProviderSelector, ModelSelector, ModelInputField } from './components/ModelSelector.js';
 import { ApiKeyConfirm, ApiKeyInput } from './components/ApiKeyPrompt.js';
 import { DebugPanel } from './components/DebugPanel.js';
-import { HistoryItemView, WorkingIndicator } from './components/index.js';
+import { HistoryItemView, WorkingIndicator, ExportSelector } from './components/index.js';
 import { getApiKeyNameForProvider, getProviderDisplayName } from './utils/env.js';
+import { exportResearch, type ExportFormat } from './utils/export.js';
 
 import { useModelSelection } from './hooks/useModelSelection.js';
 import { useAgentRunner } from './hooks/useAgentRunner.js';
@@ -69,6 +70,31 @@ export function CLI() {
     resetNavigation,
   } = useInputHistory();
   
+  // Export state
+  const [exportState, setExportState] = useState<'idle' | 'selecting' | 'exporting'>('idle');
+  const [exportMessage, setExportMessage] = useState<string | null>(null);
+  const exportTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  
+  // Handle export format selection
+  const handleExportSelect = useCallback(async (format: ExportFormat | null) => {
+    setExportState('idle');
+    
+    if (!format) return; // user pressed Esc
+    
+    setExportState('exporting');
+    try {
+      const paths = await exportResearch(history, model, format);
+      setExportMessage(`Exported: ${paths.join(', ')}`);
+      // Clear the message after 5 seconds
+      if (exportTimerRef.current) clearTimeout(exportTimerRef.current);
+      exportTimerRef.current = setTimeout(() => setExportMessage(null), 5000);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setExportState('idle');
+    }
+  }, [history, model, setError]);
+  
   // Handle history navigation from Input component
   const handleHistoryNavigate = useCallback((direction: 'up' | 'down') => {
     if (direction === 'up') {
@@ -93,8 +119,19 @@ export function CLI() {
       return;
     }
     
-    // Ignore if not idle (processing or in selection flow)
-    if (isInSelectionFlow() || workingState.status !== 'idle') return;
+    // Handle export command
+    if (query === '/export') {
+      const hasCompleted = history.some((h) => h.status === 'complete' && h.answer);
+      if (!hasCompleted) {
+        setError('Nothing to export yet. Run a query first.');
+        return;
+      }
+      setExportState('selecting');
+      return;
+    }
+    
+    // Ignore if not idle (processing or in selection/export flow)
+    if (isInSelectionFlow() || exportState !== 'idle' || workingState.status !== 'idle') return;
     
     // Save user message to history immediately and reset navigation
     await saveMessage(query);
@@ -105,12 +142,16 @@ export function CLI() {
     if (result?.answer) {
       await updateAgentResponse(result.answer);
     }
-  }, [exit, startSelection, isInSelectionFlow, workingState.status, runQuery, saveMessage, updateAgentResponse, resetNavigation]);
+  }, [exit, startSelection, isInSelectionFlow, workingState.status, runQuery, saveMessage, updateAgentResponse, resetNavigation, history, exportState, setError]);
   
   // Handle keyboard shortcuts
   useInput((input, key) => {
     // Escape key - cancel selection flows or running agent
     if (key.escape) {
+      if (exportState === 'selecting') {
+        setExportState('idle');
+        return;
+      }
       if (isInSelectionFlow()) {
         cancelSelection();
         return;
@@ -123,7 +164,9 @@ export function CLI() {
     
     // Ctrl+C - cancel or exit
     if (key.ctrl && input === 'c') {
-      if (isInSelectionFlow()) {
+      if (exportState === 'selecting') {
+        setExportState('idle');
+      } else if (isInSelectionFlow()) {
         cancelSelection();
       } else if (isProcessing) {
         cancelExecution();
@@ -194,6 +237,15 @@ export function CLI() {
     );
   }
   
+  // Export format selection screen
+  if (exportState === 'selecting') {
+    return (
+      <Box flexDirection="column">
+        <ExportSelector onSelect={handleExportSelect} />
+      </Box>
+    );
+  }
+  
   // Main chat interface
   return (
     <Box flexDirection="column">
@@ -203,6 +255,18 @@ export function CLI() {
       {history.map(item => (
         <HistoryItemView key={item.id} item={item} />
       ))}
+      
+      {/* Export status messages */}
+      {exportState === 'exporting' && (
+        <Box marginBottom={1}>
+          <Text color="cyan">Exporting research...</Text>
+        </Box>
+      )}
+      {exportMessage && (
+        <Box marginBottom={1}>
+          <Text color="green">{exportMessage}</Text>
+        </Box>
+      )}
       
       {/* Error display */}
       {error && (
